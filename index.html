@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Orbital Polyrhythm Synth PRO – Gyroskop & Core Beat</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: #10141f;
+    --border: #1e2638;
+    --text: #f1f5f9;
+    --muted: #64748b;
+    --accent: #38bdf8;
+    --gyro: #f59e0b;
+  }
+
+  * {
+    box-sizing: border-box; margin: 0; padding: 0;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  body { background: var(--bg); color: var(--text); display: flex; flex-direction: column; min-height: 100vh; }
+
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .logo { font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-transform: uppercase; }
+  .logo span { color: var(--accent); }
+
+  .style-bar { display: flex; gap: 5px; flex-wrap: wrap; }
+  button {
+    background: #182032; color: var(--text); border: 1px solid var(--border);
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.78rem; transition: 0.15s;
+  }
+  button:active { transform: scale(0.95); }
+  button.active { background: var(--accent); color: #04101a; border-color: var(--accent); }
+  button.gyro-active { background: var(--gyro); color: #1c1000; border-color: #fbbf24; }
+  button.play-btn { background: #10b981; border-color: #34d399; color: #022c22; min-width: 82px; }
+  button.play-btn.playing { background: #ef4444; border-color: #f87171; color: #fff; }
+
+  .workspace {
+    display: grid; grid-template-columns: 1fr 370px; flex: 1; max-width: 1300px; width: 100%; margin: 0 auto;
+  }
+  @media (max-width: 880px) { .workspace { grid-template-columns: 1fr; } }
+
+  .stage {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; position: relative;
+  }
+  canvas#orbitalCanvas { width: 100%; max-width: 430px; height: auto; cursor: pointer; }
+  .hint { font-size: 0.76rem; color: var(--muted); margin-top: 6px; text-align: center; }
+
+  .sidebar {
+    background: var(--panel); border-left: 1px solid var(--border);
+    padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  }
+  .box { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 11px; }
+  .box h3 { font-size: 0.76rem; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.5px; }
+
+  .slider-row { margin-bottom: 8px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 3px; }
+  .slider-row input[type="range"] { width: 100%; height: 22px; accent-color: var(--accent); }
+
+  select {
+    width: 100%; background: #182032; color: #fff; border: 1px solid var(--border);
+    padding: 7px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 8px;
+  }
+
+  .beat-selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  .orbit-list { display: flex; flex-direction: column; gap: 5px; }
+  .orbit-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #121724; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.78rem;
+  }
+  .orbit-item.off { opacity: 0.4; }
+  .orbit-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Orbital<span>Synth</span> <small style="font-weight:400;color:var(--muted)">PRO</small></div>
+  <div class="style-bar">
+    <button onclick="setSoundStyle('ambient')" id="style-ambient" class="active">🌌 Ambient</button>
+    <button onclick="setSoundStyle('kalimba')" id="style-kalimba">🪵 Kalimba</button>
+    <button onclick="setSoundStyle('fm')" id="style-fm">⚡ FM Synth</button>
+    <button onclick="setSoundStyle('bass')" id="style-bass">🎹 Sub Bass</button>
+  </div>
+  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+    <button id="gyroBtn" onclick="toggleGyro()">📱 Gyroskop: VYP</button>
+    <button onclick="alignPlanets()" title="Zarovnat planety">💫 Align</button>
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶ Start</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="stage">
+    <canvas id="orbitalCanvas" width="450" height="450"></canvas>
+    <div class="hint" id="statusHint">Klepni na dráhu pro zapnutí/vypnutí planety • Klepni do středu pro akord</div>
+  </div>
+
+  <div class="sidebar">
+    <!-- CENTRÁLNÍ BICÍ DOPROVOD (CORE BEAT) -->
+    <div class="box">
+      <h3>🥁 Centrální bicí doprovod (Core Beat)</h3>
+      <div class="beat-selector">
+        <button id="beat-off" class="active" onclick="setDrumBeat('off')">VYP (Čistý)</button>
+        <button id="beat-house" onclick="setDrumBeat('house')">House (4/4)</button>
+        <button id="beat-break" onclick="setDrumBeat('break')">Break / DnB</button>
+      </div>
+    </div>
+
+    <!-- HARMONIE & GYROSKOP -->
+    <div class="box">
+      <h3>Harmonie & Pohybová modulace</h3>
+      <select id="scaleSelect" onchange="buildOrbitUI()">
+        <option value="fmin_penta">F moll Pentatonika (Kosmická / Hluboká)</option>
+        <option value="hirajoshi">Japonská Hirajoshi (Meditativní)</option>
+        <option value="dorian">Dórská stupnice (Sci-Fi / Elektronická)</option>
+        <option value="lydian">Lydická stupnice (Snová / Filmová)</option>
+      </select>
+
+      <div class="slider-row">
+        <label><span>Základní rychlost (Orbit Speed)</span> <strong id="val-speed">1.0x</strong></label>
+        <input type="range" id="slider-speed" min="0.4" max="2.2" step="0.1" value="1.0" oninput="updateParams()">
+      </div>
+      <div class="slider-row">
+        <label><span>Jasnost zvuku (Náklon vpřed/vzad)</span> <strong id="val-filter">1800 Hz</strong></label>
+        <input type="range" id="slider-filter" min="250" max="5500" step="50" value="1800" oninput="updateParams()">
+      </div>
+      <div class="slider-row">
+        <label><span>Prostor / Delay (Náklon vlevo/vpravo)</span> <strong id="val-delay">45 %</strong></label>
+        <input type="range" id="slider-delay" min="0" max="80" step="5" value="45" oninput="updateParams()">
+      </div>
+    </div>
+
+    <!-- OBĚŽNÉ DRÁHY -->
+    <div class="box">
+      <h3>Oběžné dráhy & Polyrytmy</h3>
+      <div class="orbit-list" id="orbitList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// --- AUDIO ENGINE ---
+let audioCtx = null, masterFilter = null, delayNode = null, delayFeedback = null, delayWet = null;
+let isPlaying = false, soundStyle = 'ambient', drumBeat = 'off';
+let gyroEnabled = false;
+let baseSpeed = 1.0, filterCutoff = 1800, delayAmount = 0.45;
+let lastFrameTime = 0;
+
+// Stav centrálního bicího jádra (8 kroků na 1 základní oběh)
+let coreAngle = 0;
+let lastCoreStep = -1;
+let corePulse = 0;
+
+const drumPatterns = {
+  off:   { kick: [0,0,0,0,0,0,0,0], snare: [0,0,0,0,0,0,0,0], hat: [0,0,0,0,0,0,0,0] },
+  house: { kick: [1,0,1,0,1,0,1,0], snare: [0,0,1,0,0,0,1,0], hat: [0,1,0,1,0,1,0,1] },
+  break: { kick: [1,0,0,0,0,1,0,0], snare: [0,0,1,0,0,0,1,0], hat: [1,1,1,1,1,1,1,1] }
+};
+
+const scales = {
+  fmin_penta: [87.31, 130.81, 155.56, 174.61, 207.65, 261.63, 311.13],
+  hirajoshi:  [110.00, 123.47, 130.81, 164.81, 174.61, 220.00, 261.63],
+  dorian:     [73.42, 110.00, 130.81, 146.83, 164.81, 196.00, 220.00],
+  lydian:     [87.31, 130.81, 164.81, 196.00, 220.00, 246.94, 329.63]
+};
+
+const orbitColors = ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#818cf8', '#c084fc'];
+
+let orbits = [
+  { active: true,  ratio: 4, angle: 0, pulse: 0 },
+  { active: true,  ratio: 3, angle: 0, pulse: 0 },
+  { active: true,  ratio: 5, angle: 0, pulse: 0 },
+  { active: true,  ratio: 2, angle: 0, pulse: 0 },
+  { active: true,  ratio: 7, angle: 0, pulse: 0 },
+  { active: false, ratio: 3, angle: 0, pulse: 0 },
+  { active: true,  ratio: 1, angle: 0, pulse: 0 }
+];
+
+function initAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  masterFilter = audioCtx.createBiquadFilter();
+  masterFilter.type = 'lowpass';
+  masterFilter.frequency.value = filterCutoff;
+  masterFilter.Q.value = 1.6;
+
+  delayNode = audioCtx.createDelay(2.0);
+  delayNode.delayTime.value = 0.36;
+
+  delayFeedback = audioCtx.createGain();
+  delayFeedback.gain.value = 0.42;
+
+  delayWet = audioCtx.createGain();
+  delayWet.gain.value = delayAmount;
+
+  masterFilter.connect(audioCtx.destination);
+  masterFilter.connect(delayNode);
+  delayNode.connect(delayFeedback);
+  delayFeedback.connect(delayNode);
+  delayNode.connect(delayWet);
+  delayWet.connect(audioCtx.destination);
+}
+document.addEventListener('touchstart', initAudio, { once: true });
+
+// --- BICÍ SYNTÉZA PRO CENTRÁLNÍ JÁDRO ---
+function triggerDrum(type) {
+  initAudio();
+  const now = audioCtx.currentTime;
+  if (type === 'kick') {
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(40, now + 0.14);
+    gain.gain.setValueAtTime(0.75, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain); gain.connect(audioCtx.destination); // Bicí jdou čistě mimo delay
+    osc.start(now); osc.stop(now + 0.28);
+    corePulse = 1.0;
+  } else if (type === 'snare') {
+    const bufferSize = audioCtx.sampleRate * 0.16;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = 1000;
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+    noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+    noise.start(now);
+  } else if (type === 'hat') {
+    const bufferSize = audioCtx.sampleRate * 0.05;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = 6500;
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+    noise.start(now);
+  }
+}
+
+// --- MELODICKÉ PLANETY ---
+function triggerPlanetSound(orbitIndex) {
+  initAudio();
+  const now = audioCtx.currentTime;
+  const scaleKey = document.getElementById('scaleSelect').value;
+  const freq = scales[scaleKey][orbitIndex % scales[scaleKey].length];
+
+  if (soundStyle === 'ambient') {
+    [freq, freq * 1.004].forEach(f => {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'triangle'; osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.13, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.5);
+      osc.connect(gain); gain.connect(masterFilter);
+      osc.start(now); osc.stop(now + 1.55);
+    });
+  } else if (soundStyle === 'kalimba') {
+    const osc = audioCtx.createOscillator(), clickOsc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain(), clickGain = audioCtx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(freq * 2, now);
+    gain.gain.setValueAtTime(0.3, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    clickOsc.type = 'triangle'; clickOsc.frequency.setValueAtTime(freq * 6, now);
+    clickGain.gain.setValueAtTime(0.1, now); clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    osc.connect(gain); gain.connect(masterFilter);
+    clickOsc.connect(clickGain); clickGain.connect(masterFilter);
+    osc.start(now); osc.stop(now + 0.55); clickOsc.start(now); clickOsc.stop(now + 0.05);
+  } else if (soundStyle === 'fm') {
+    const carrier = audioCtx.createOscillator(), mod = audioCtx.createOscillator();
+    const modGain = audioCtx.createGain(), mainGain = audioCtx.createGain();
+    carrier.type = 'sine'; carrier.frequency.setValueAtTime(freq, now);
+    mod.type = 'sine'; mod.frequency.setValueAtTime(freq * 2.5, now);
+    modGain.gain.setValueAtTime(freq * 3, now); modGain.gain.exponentialRampToValueAtTime(1, now + 0.25);
+    mainGain.gain.setValueAtTime(0.24, now); mainGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    mod.connect(modGain); modGain.connect(carrier.frequency);
+    carrier.connect(mainGain); mainGain.connect(masterFilter);
+    carrier.start(now); mod.start(now); carrier.stop(now + 0.5); mod.stop(now + 0.5);
+  } else if (soundStyle === 'bass') {
+    const osc = audioCtx.createOscillator(), sub = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq * 0.5, now);
+    sub.type = 'sine'; sub.frequency.setValueAtTime(freq * 0.5, now);
+    gain.gain.setValueAtTime(0.32, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+    osc.connect(gain); sub.connect(gain); gain.connect(masterFilter);
+    osc.start(now); sub.start(now); osc.stop(now + 0.75); sub.stop(now + 0.75);
+  }
+}
+
+// --- GYROSKOP (ZAPNOUT / VYPNOUT) ---
+function handleOrientation(event) {
+  if (!gyroEnabled) return;
+  // Beta: náklon telefonu dopředu/dozadu (-180 až 180, běžné držení 15° až 75°)
+  let beta = event.beta;
+  // Gamma: náklon doleva/doprava (-90 až 90)
+  let gamma = event.gamma;
+
+  if (beta !== null) {
+    // Mapování 15°..75° na filtr 300 Hz .. 5000 Hz
+    const clampedBeta = Math.max(15, Math.min(75, beta));
+    const normFilter = (clampedBeta - 15) / 60;
+    filterCutoff = Math.round(300 + normFilter * 4700);
+    document.getElementById('slider-filter').value = filterCutoff;
+    document.getElementById('val-filter').textContent = filterCutoff + ' Hz';
+    if (masterFilter) masterFilter.frequency.setTargetAtTime(filterCutoff, audioCtx.currentTime, 0.05);
+  }
+
+  if (gamma !== null) {
+    // Mapování |gamma| (0° až 45° náklon do strany) na Delay 0% .. 80%
+    const tilt = Math.min(45, Math.abs(gamma));
+    delayAmount = Math.round((tilt / 45) * 80) / 100;
+    document.getElementById('slider-delay').value = Math.round(delayAmount * 100);
+    document.getElementById('val-delay').textContent = Math.round(delayAmount * 100) + ' %';
+    if (delayWet) delayWet.gain.setTargetAtTime(delayAmount, audioCtx.currentTime, 0.05);
+  }
+}
+
+async function toggleGyro() {
+  initAudio();
+  const btn = document.getElementById('gyroBtn');
+  const hint = document.getElementById('statusHint');
+
+  if (!gyroEnabled) {
+    // Vyžádání oprávnění na moderních zařízeních (iOS 13+ / Android)
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') {
+          hint.textContent = '⚠️ Přístup k gyroskopu byl zamítnut.';
+          return;
+        }
+      } catch (e) {
+        hint.textContent = '⚠️ Gyroskop není na tomto zařízení dostupný.';
+        return;
+      }
+    }
+    gyroEnabled = true;
+    window.addEventListener('deviceorientation', handleOrientation);
+    btn.textContent = '📱 Gyroskop: ZAP';
+    btn.classList.add('gyro-active');
+    hint.textContent = '📱 Nakláněj telefon: vpřed/vzad = Jasnost zvuku | vlevo/vpravo = Ozvěna';
+  } else {
+    gyroEnabled = false;
+    window.removeEventListener('deviceorientation', handleOrientation);
+    btn.textContent = '📱 Gyroskop: VYP';
+    btn.classList.remove('gyro-active');
+    hint.textContent = 'Gyroskop vypnut • Ovládáš ručními posuvníky';
+  }
+}
+
+// --- VYKRESLOVÁNÍ A FYZIKA ---
+const canvas = document.getElementById('orbitalCanvas');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width / 2, cy = canvas.height / 2;
+
+function getOrbitRadius(index) { return 52 + index * 24; }
+
+function render(timestamp) {
+  if (!lastFrameTime) lastFrameTime = timestamp;
+  const dt = (timestamp - lastFrameTime) / 1000;
+  lastFrameTime = timestamp;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Spouštěcí laserová osa
+  const maxR = getOrbitRadius(orbits.length - 1) + 15;
+  const grad = ctx.createLinearGradient(cx, cy, cx, cy - maxR);
+  grad.addColorStop(0, 'rgba(56, 189, 248, 0.1)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0.9)');
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - maxR);
+  ctx.strokeStyle = grad; ctx.lineWidth = 3; ctx.stroke();
+
+  // Centrální bicí jádro (Core Beat)
+  if (isPlaying && drumBeat !== 'off') {
+    const coreSpeed = (2 * 0.45) * baseSpeed * Math.PI; // Synchronizováno s orbitální rychlostí
+    coreAngle = (coreAngle + coreSpeed * dt) % (Math.PI * 2);
+    const step = Math.floor((coreAngle / (Math.PI * 2)) * 8);
+    if (step !== lastCoreStep) {
+      lastCoreStep = step;
+      const pat = drumPatterns[drumBeat];
+      if (pat.kick[step]) triggerDrum('kick');
+      if (pat.snare[step]) triggerDrum('snare');
+      if (pat.hat[step]) triggerDrum('hat');
+    }
+  }
+
+  // Vykreslení centrální hvězdy (pulzuje podle kopáku)
+  const coreRadius = 20 + corePulse * 8;
+  corePulse = Math.max(0, corePulse - dt * 4);
+  ctx.beginPath(); ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+  ctx.fillStyle = drumBeat !== 'off' ? '#1e293b' : '#111827';
+  ctx.fill();
+  ctx.strokeStyle = drumBeat !== 'off' ? '#facc15' : '#38bdf8';
+  ctx.lineWidth = 2.5; ctx.stroke();
+
+  // Planety
+  orbits.forEach((orb, idx) => {
+    const r = getOrbitRadius(idx), color = orbitColors[idx];
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = orb.active ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = orb.pulse > 0 ? 2.5 : 1.2; ctx.stroke();
+
+    if (orb.pulse > 0) {
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color; ctx.globalAlpha = orb.pulse; ctx.lineWidth = 3; ctx.stroke();
+      ctx.globalAlpha = 1; orb.pulse = Math.max(0, orb.pulse - dt * 2.5);
+    }
+
+    if (isPlaying && orb.active) {
+      const prevAngle = orb.angle;
+      const angularSpeed = (orb.ratio * 0.45) * baseSpeed * Math.PI;
+      orb.angle = (orb.angle + angularSpeed * dt) % (Math.PI * 2);
+      if (orb.angle < prevAngle) {
+        triggerPlanetSound(idx);
+        orb.pulse = 1.0;
+      }
+    }
+
+    const drawAngle = orb.angle - Math.PI / 2;
+    const px = cx + Math.cos(drawAngle) * r, py = cy + Math.sin(drawAngle) * r;
+
+    ctx.beginPath(); ctx.arc(px, py, orb.active ? (8 + orb.pulse * 5) : 5, 0, Math.PI * 2);
+    ctx.fillStyle = orb.active ? color : '#334155';
+    if (orb.active) { ctx.shadowColor = color; ctx.shadowBlur = 12 + orb.pulse * 15; }
+    ctx.fill(); ctx.shadowBlur = 0;
+  });
+
+  requestAnimationFrame(render);
+}
+
+// --- OVLÁDÁNÍ ---
+canvas.addEventListener('click', (e) => {
+  initAudio();
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+  const distFromCenter = Math.hypot(x - cx, y - cy);
+
+  if (distFromCenter < 28) {
+    orbits.forEach((orb, idx) => { if (orb.active) { triggerPlanetSound(idx); orb.pulse = 1.0; } });
+    return;
+  }
+
+  orbits.forEach((orb, idx) => {
+    const r = getOrbitRadius(idx);
+    if (Math.abs(distFromCenter - r) < 12) {
+      orb.active = !orb.active;
+      if (orb.active) { triggerPlanetSound(idx); orb.pulse = 1.0; }
+      buildOrbitUI();
+    }
+  });
+});
+
+function togglePlay() {
+  initAudio();
+  isPlaying = !isPlaying;
+  const btn = document.getElementById('playBtn');
+  btn.textContent = isPlaying ? '⏹ Stop' : '▶ Start';
+  btn.classList.toggle('playing', isPlaying);
+  if (isPlaying) { coreAngle = 0; lastCoreStep = -1; }
+}
+
+function alignPlanets() {
+  initAudio();
+  coreAngle = 0; lastCoreStep = -1;
+  orbits.forEach((orb, idx) => {
+    orb.angle = 0;
+    if (orb.active) { triggerPlanetSound(idx); orb.pulse = 1.0; }
+  });
+}
+
+function setSoundStyle(style) {
+  soundStyle = style;
+  document.querySelectorAll('.style-bar button').forEach(b => b.classList.remove('active'));
+  document.getElementById('style-' + style).classList.add('active');
+}
+
+function setDrumBeat(mode) {
+  initAudio();
+  drumBeat = mode;
+  ['off', 'house', 'break'].forEach(m => document.getElementById('beat-' + m).classList.remove('active'));
+  document.getElementById('beat-' + mode).classList.add('active');
+}
+
+function updateParams() {
+  baseSpeed = parseFloat(document.getElementById('slider-speed').value);
+  filterCutoff = parseInt(document.getElementById('slider-filter').value);
+  delayAmount = parseInt(document.getElementById('slider-delay').value) / 100;
+
+  document.getElementById('val-speed').textContent = baseSpeed.toFixed(1) + 'x';
+  document.getElementById('val-filter').textContent = filterCutoff + ' Hz';
+  document.getElementById('val-delay').textContent = Math.round(delayAmount * 100) + ' %';
+
+  if (masterFilter) masterFilter.frequency.setTargetAtTime(filterCutoff, audioCtx.currentTime, 0.05);
+  if (delayWet) delayWet.gain.setTargetAtTime(delayAmount, audioCtx.currentTime, 0.05);
+}
+
+function changeOrbitRatio(idx, delta) {
+  orbits[idx].ratio = Math.max(1, Math.min(12, orbits[idx].ratio + delta));
+  buildOrbitUI();
+}
+
+function toggleOrbitActive(idx) {
+  orbits[idx].active = !orbits[idx].active;
+  if (orbits[idx].active) { triggerPlanetSound(idx); orbits[idx].pulse = 1.0; }
+  buildOrbitUI();
+}
+
+function buildOrbitUI() {
+  const list = document.getElementById('orbitList');
+  list.innerHTML = '';
+  orbits.forEach((orb, idx) => {
+    const div = document.createElement('div');
+    div.className = 'orbit-item' + (orb.active ? '' : ' off');
+    div.innerHTML = `
+      <div style="cursor:pointer; display:flex; align-items:center;" onclick="toggleOrbitActive(${idx})">
+        <span class="orbit-dot" style="background:${orbitColors[idx]}"></span>
+        <strong>Dráha ${idx + 1}</strong>
+      </div>
+      <div style="display:flex; align-items:center; gap:5px;">
+        <span style="color:var(--muted)">Poměr:</span>
+        <button style="padding:2px 7px;" onclick="changeOrbitRatio(${idx}, -1)">-</button>
+        <strong style="min-width:16px; text-align:center;">${orb.ratio}</strong>
+        <button style="padding:2px 7px;" onclick="changeOrbitRatio(${idx}, 1)">+</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+buildOrbitUI();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
